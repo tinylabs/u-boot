@@ -5,6 +5,8 @@ dtb-$(CONFIG_SANDBOX) += sandbox64.dtb
 else
 dtb-$(CONFIG_SANDBOX) += sandbox.dtb
 endif
+dtb-$(CONFIG_SANDBOX) += sandbox-flash-8m.dtbo sandbox-flash-16m.dtbo \
+	sandbox-flash-32m.dtbo
 dtb-$(CONFIG_UT_DM) += test.dtb other.dtb
 dtb-$(CONFIG_CMD_EXTENSION) += overlay0.dtbo overlay1.dtbo
 
