@@ -71,21 +71,26 @@ static int _raw_packet_start(struct eth_sandbox_raw_priv *priv,
 {
 	struct sockaddr_ll *device;
 	struct packet_mreq mr;
+	unsigned int ifindex;
 	int ret;
 	int flags;
 
 	/* Prepare device struct */
 	priv->local_bind_sd = -1;
+	ifindex = if_nametoindex(priv->host_ifname);
+	if (!ifindex)
+		return -errno;
+	priv->host_ifindex = ifindex;
 	priv->device = malloc(sizeof(struct sockaddr_ll));
 	if (priv->device == NULL)
 		return -ENOMEM;
 	device = priv->device;
 	memset(device, 0, sizeof(struct sockaddr_ll));
-	device->sll_ifindex = if_nametoindex(priv->host_ifname);
-	priv->host_ifindex = device->sll_ifindex;
+	device->sll_ifindex = ifindex;
 	device->sll_family = AF_PACKET;
+	device->sll_protocol = htons(ETH_P_ALL);
 	memcpy(device->sll_addr, ethmac, 6);
-	device->sll_halen = htons(6);
+	device->sll_halen = ETH_ALEN;
 
 	/* Open socket */
 	priv->sd = socket(PF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
@@ -94,9 +99,8 @@ static int _raw_packet_start(struct eth_sandbox_raw_priv *priv,
 		       strerror(errno));
 		return -errno;
 	}
-	/* Bind to the specified interface */
-	ret = setsockopt(priv->sd, SOL_SOCKET, SO_BINDTODEVICE,
-			 priv->host_ifname, strlen(priv->host_ifname) + 1);
+	/* Bind the packet socket to the specified interface and protocol. */
+	ret = bind(priv->sd, (struct sockaddr *)device, sizeof(*device));
 	if (ret < 0) {
 		printf("Failed to bind to '%s': %d %s\n", priv->host_ifname,
 		       errno, strerror(errno));
@@ -113,6 +117,7 @@ static int _raw_packet_start(struct eth_sandbox_raw_priv *priv,
 	}
 
 	/* Enable promiscuous mode to receive responses meant for us */
+	memset(&mr, 0, sizeof(mr));
 	mr.mr_ifindex = device->sll_ifindex;
 	mr.mr_type = PACKET_MR_PROMISC;
 	ret = setsockopt(priv->sd, SOL_PACKET, PACKET_ADD_MEMBERSHIP,
@@ -273,14 +278,13 @@ int sandbox_eth_raw_os_recv(void *packet, int *length,
 			    const struct eth_sandbox_raw_priv *priv)
 {
 	int retval;
-	int saddr_size;
+	struct sockaddr_ll sender;
+	socklen_t sender_size = sizeof(sender);
 
 	if (priv->sd < 0 || !priv->device)
 		return -EINVAL;
-	saddr_size = sizeof(struct sockaddr);
 	retval = recvfrom(priv->sd, packet, 1536, 0,
-			  (struct sockaddr *)priv->device,
-			  (socklen_t *)&saddr_size);
+			  (struct sockaddr *)&sender, &sender_size);
 	*length = 0;
 	if (retval >= 0) {
 		*length = retval;
