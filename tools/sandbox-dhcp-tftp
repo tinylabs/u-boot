@@ -1,0 +1,57 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0+
+
+set -eu
+
+host_if=sb-host
+uboot_if=sb-uboot
+host_ip=192.168.76.1
+subnet_mask=255.255.255.0
+lease_start=192.168.76.100
+lease_end=192.168.76.150
+
+usage() {
+	echo "Usage: $0 <bootfile>" >&2
+	exit 2
+}
+
+[ "$#" -eq 1 ] || usage
+
+bootfile=$1
+
+case "$bootfile" in
+/*|*../*|..)
+	echo "bootfile must be a relative path" >&2
+	exit 2
+	;;
+esac
+
+if ! command -v dnsmasq >/dev/null; then
+	echo "dnsmasq is required" >&2
+	exit 1
+fi
+
+if ! ip link show "$host_if" >/dev/null 2>&1; then
+	sudo ip link add "$host_if" type veth peer name "$uboot_if"
+fi
+
+sudo ip addr replace "$host_ip/24" dev "$host_if"
+sudo ip link set "$uboot_if" promisc on
+sudo ip link set "$host_if" up
+sudo ip link set "$uboot_if" up
+sudo ethtool -K "$host_if" tx off rx off tso off gso off gro off || true
+sudo ethtool -K "$uboot_if" tx off rx off tso off gso off gro off || true
+
+exec sudo dnsmasq --no-daemon \
+	--interface="$host_if" \
+	--bind-interfaces \
+	--port=0 \
+	--dhcp-authoritative \
+	--dhcp-range="$lease_start,$lease_end,$subnet_mask,1h" \
+	--dhcp-option="option:router,$host_ip" \
+	--dhcp-option="option:dns-server,$host_ip" \
+	--dhcp-option="option:tftp-server,$host_ip" \
+	--dhcp-option-force="option:bootfile-name,$bootfile" \
+	--dhcp-boot="$bootfile,,$host_ip" \
+	--dhcp-boot="$bootfile,,$host_ip" \
+	--log-dhcp
