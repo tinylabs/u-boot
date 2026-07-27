@@ -58,9 +58,6 @@ static const char *sandbox_sf_state_name(enum sandbox_sf_state state)
 #define STAT_BP_SHIFT	2
 #define STAT_BP_MASK	(7 << STAT_BP_SHIFT)
 
-/* Assume all SPI flashes have 3 byte addresses since they do atm */
-#define SF_ADDR_LEN	3
-
 #define IDCODE_LEN 3
 
 /* Used to quickly bulk erase backing store */
@@ -87,6 +84,8 @@ struct sandbox_spi_flash {
 	uint off;
 	/* How many address bytes we've consumed */
 	uint addr_bytes, pad_addr_bytes;
+	/* Number of address bytes used by read, write and erase commands */
+	uint addr_width;
 	/* The current flash status (see STAT_XXX defines above) */
 	u16 status;
 	/* Data describing the flash we're emulating */
@@ -180,6 +179,7 @@ static int sandbox_sf_probe(struct udevice *dev)
 
 	sbsf->data = data;
 	sbsf->cs = cs;
+	sbsf->addr_width = 3;
 
 	return 0;
 
@@ -268,6 +268,12 @@ static int sandbox_sf_process_cmd(struct sandbox_spi_flash *sbsf, const u8 *rx,
 		break;
 	case SPINOR_OP_WRSR:
 		sbsf->state = SF_WRITE_STATUS;
+		break;
+	case SPINOR_OP_EN4B:
+		sbsf->addr_width = 4;
+		break;
+	case SPINOR_OP_EX4B:
+		sbsf->addr_width = 3;
 		break;
 	default: {
 		int flags = sbsf->data->flags;
@@ -360,7 +366,7 @@ static int sandbox_sf_xfer(struct udevice *dev, unsigned int bitlen,
 			log_content(" addr: bytes:%u rx:%02x ",
 				    sbsf->addr_bytes, rx[pos]);
 
-			if (sbsf->addr_bytes++ < SF_ADDR_LEN)
+			if (sbsf->addr_bytes++ < sbsf->addr_width)
 				sbsf->off = (sbsf->off << 8) | rx[pos];
 			log_content("addr:%06x\n", sbsf->off);
 
@@ -370,7 +376,7 @@ static int sandbox_sf_xfer(struct udevice *dev, unsigned int bitlen,
 
 			/* See if we're done processing */
 			if (sbsf->addr_bytes <
-					SF_ADDR_LEN + sbsf->pad_addr_bytes)
+					sbsf->addr_width + sbsf->pad_addr_bytes)
 				break;
 
 			/* Next state! */

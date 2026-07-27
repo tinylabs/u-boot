@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0+
+/dts-v1/;
+/plugin/;
+
+/ {
+	fragment@0 {
+		target-path = "/spi@0/flash@0";
+
+		__overlay__ {
+			compatible = "winbond,w25q128", "jedec,spi-nor";
+			sandbox,filename = "spi-16m.bin";
+		};
+	};
+};

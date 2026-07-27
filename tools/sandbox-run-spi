@@ -1,0 +1,65 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0+
+
+set -eu
+
+usage() {
+	echo "Usage: $0 <8m|16m|32m> [u-boot options]" >&2
+	exit 2
+}
+
+[ "$#" -ge 1 ] || usage
+
+build_dir=${BUILD_DIR:-.}
+case "$1" in
+8m)
+	flash_size=8M
+	flash_bytes=8388608
+	overlay=sandbox-flash-8m.dtbo
+	flash_file=spi-8m.bin
+	;;
+16m)
+	flash_size=16M
+	flash_bytes=16777216
+	overlay=sandbox-flash-16m.dtbo
+	flash_file=spi-16m.bin
+	;;
+32m)
+	flash_size=32M
+	flash_bytes=33554432
+	overlay=sandbox-flash-32m.dtbo
+	flash_file=spi-32m.bin
+	;;
+*)
+	usage
+	;;
+esac
+shift
+
+base_name=sandbox.dtb
+if grep -q '^CONFIG_SANDBOX64=y' "$build_dir/.config"; then
+	base_name=sandbox64.dtb
+fi
+base_dtb=$build_dir/arch/sandbox/dts/$base_name
+overlay_dtb=$build_dir/arch/sandbox/dts/$overlay
+output_dtb=$(mktemp "${TMPDIR:-/tmp}/sandbox-flash-XXXXXX.dtb")
+
+cleanup() {
+	rm -f "$output_dtb"
+}
+trap cleanup EXIT HUP INT TERM
+
+if [ ! -r "$base_dtb" ] || [ ! -r "$overlay_dtb" ]; then
+	echo "Build the sandbox DTBs first: make -C $build_dir dtbs" >&2
+	exit 1
+fi
+
+if [ ! -e "$flash_file" ]; then
+	truncate -s "$flash_size" "$flash_file"
+elif [ "$(stat -c %s "$flash_file")" -ne "$flash_bytes" ]; then
+	echo "$flash_file has the wrong size for the $flash_size flash" >&2
+	exit 1
+fi
+
+"$build_dir/scripts/dtc/fdtoverlay" -i "$base_dtb" -o "$output_dtb" "$overlay_dtb"
+"$build_dir/u-boot" -d "$output_dtb" "$@"
