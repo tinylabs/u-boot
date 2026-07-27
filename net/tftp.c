@@ -210,9 +210,12 @@ static int load_block(unsigned block, uchar *dst, unsigned len)
 	ulong offset = block * tftp_block_size + tftp_block_wrap_offset -
 		       tftp_block_size;
 	ulong tosend = len;
+	const void *src;
 
 	tosend = min(net_boot_file_size - offset, tosend);
-	(void)memcpy(dst, (void *)(image_save_addr + offset), tosend);
+	src = map_sysmem(image_save_addr + offset, tosend);
+	(void)memcpy(dst, src, tosend);
+	unmap_sysmem(src);
 	debug("%s: block=%u, offset=%lu, len=%u, tosend=%lu\n", __func__,
 	      block, offset, len, tosend);
 	return tosend;
